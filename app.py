@@ -169,15 +169,16 @@ with col1:
             st.warning("⚠️ Local Ollama not detected on localhost:11434.")
 
     # --- Extension setup (closes old same-URL tabs before opening new) ---
-    with st.expander("🧩 Tab Helper Extension (close old same-URL tab)"):
+    with st.expander("🧩 Tab Helper Extension (close old tab & extract live page data)", expanded=False):
         st.markdown(
             "Agar Chrome pehle se khula ho, to yeh extension usi profile mein **same URL ka purana tab "
-            "band karke** naya tab kholta hai. Har profile mein ek baar install karein:\n"
+            "band karke** naya tab kholta hai aur page data extract karta hai:\n"
             "1. Us profile mein `chrome://extensions` kholein\n"
             "2. **Developer mode** ON karein\n"
-            "3. **Load unpacked** dabayein aur yeh folder select karein:"
+            "3. **Load unpacked** dabayein aur yeh folder select karein (ya agar pehle se installed hai to **🔄 Reload** dabayein):"
         )
         st.code(EXTENSION_DIR, language=None)
+        st.info("💡 **Tip:** Jab bhi code update ho, `chrome://extensions` par ja kar extension card par 🔄 **Reload** zaroor karein!")
         for p in profile_options:
             ok = is_extension_installed(base_dir, p)
             st.write(f"{'✅' if ok else '❌'} {profile_label(p)}")

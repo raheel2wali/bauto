@@ -1,11 +1,12 @@
-// BAuto Tab Helper v1.1
+// BAuto Tab Helper v1.2
 // 1) Closes duplicate tabs showing the same URL in this profile.
-// 2) Extracts visible page data (Gmail inbox or website text) and sends it
-//    to BAuto local receiver for AI processing.
+// 2) Waits for tab navigation to complete and extracts visible page data
+//    (Gmail inbox or website text), then sends it to BAuto receiver (port 8765).
 
 const MARKER_HOST = "bauto.invalid";
-const RECEIVER_URL = "http://127.0.0.1:54321/api/page_content";
+const RECEIVER_URL = "http://127.0.0.1:8765/api/page_content";
 const handled = new Set();
+const pendingExtractions = new Map(); // tabId -> { taskId, targetUrl, timer }
 
 function urlKey(u) {
   try {
@@ -20,6 +21,7 @@ function urlKey(u) {
 // Function injected into tab to extract content
 function pageExtractorScript() {
   try {
+    // 1) Gmail extraction
     if (location.hostname.includes("mail.google.com")) {
       const rows = document.querySelectorAll("table.F.cf.zt tbody tr");
       if (rows && rows.length > 0) {
@@ -36,33 +38,78 @@ function pageExtractorScript() {
         return "Gmail Inbox Data:\n" + emails.join("\n");
       }
     }
-    // Generic website content
-    return document.body ? document.body.innerText.slice(0, 10000) : "";
+    // 2) Generic website text
+    return document.body ? document.body.innerText.slice(0, 12000) : "";
   } catch (err) {
     return "Error reading page: " + err.message;
   }
 }
 
-async function extractAndSend(tabId, taskId, targetUrl) {
+async function sendToReceiver(taskId, targetUrl, content) {
   try {
-    // Wait 3 seconds for dynamic JS / inbox elements to settle
-    await new Promise((r) => setTimeout(r, 3000));
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tabId },
-      func: pageExtractorScript,
+    await fetch(RECEIVER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ taskId: taskId, url: targetUrl, content: content }),
     });
-    const content = results && results[0] ? results[0].result : "";
-    if (content) {
-      await fetch(RECEIVER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskId: taskId, url: targetUrl, content: content }),
-      });
-    }
+    return true;
   } catch (e) {
-    console.warn("BAuto: could not extract/send page content", e);
+    console.warn("BAuto: fetch to receiver failed:", e);
+    return false;
   }
 }
+
+async function pollAndExtract(tabId, taskId, targetUrl) {
+  // Retry polling up to 8 times with 1.2s intervals to let Gmail rows or dynamic JS load
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    try {
+      await new Promise((r) => setTimeout(r, 1200));
+
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        func: pageExtractorScript,
+      });
+
+      const content = results && results[0] ? results[0].result : "";
+      const isGmail = targetUrl.includes("mail.google.com");
+      const hasEmails = content && content.includes("Email 1:");
+
+      // For Gmail, wait until emails are parsed unless attempts are nearly exhausted
+      if (!isGmail || hasEmails || attempt >= 6) {
+        if (content && content.trim().length > 0) {
+          const sent = await sendToReceiver(taskId, targetUrl, content);
+          if (sent) {
+            pendingExtractions.delete(tabId);
+            return;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn(`BAuto poll attempt ${attempt} error:`, e);
+    }
+  }
+
+  // Fallback: send whatever is on the page so Python receiver does not time out
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      func: () => (document.body ? document.body.innerText.slice(0, 10000) : "Page opened."),
+    });
+    const fallbackContent = results && results[0] ? results[0].result : "Page opened.";
+    await sendToReceiver(taskId, targetUrl, fallbackContent);
+  } catch (e) {
+    console.warn("BAuto final fallback error:", e);
+  }
+  pendingExtractions.delete(tabId);
+}
+
+// When the navigated tab finishes loading, trigger extraction
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === "complete" && pendingExtractions.has(tabId)) {
+    const info = pendingExtractions.get(tabId);
+    pollAndExtract(tabId, info.taskId, info.targetUrl);
+  }
+});
 
 async function handle(tabId, rawUrl) {
   let marker;
@@ -94,13 +141,21 @@ async function handle(tabId, rawUrl) {
     console.warn("BAuto: could not close old tabs", e);
   }
 
-  // 2) Open the real URL in this tab
+  // 2) Register tab for extraction upon completion
+  pendingExtractions.set(tabId, { taskId: taskId, targetUrl: target });
+
+  // 3) Open the real URL in this tab
   try {
     await chrome.tabs.update(tabId, { url: target, active: true });
-    // Trigger content extraction after load
-    extractAndSend(tabId, taskId, target);
+    // Also start a safety timer in case onUpdated status "complete" doesn't fire
+    setTimeout(() => {
+      if (pendingExtractions.has(tabId)) {
+        pollAndExtract(tabId, taskId, target);
+      }
+    }, 4000);
   } catch (e) {
     console.warn("BAuto: could not open target", e);
+    pendingExtractions.delete(tabId);
   }
 }
 

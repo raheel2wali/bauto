@@ -124,15 +124,22 @@ def _existing_browser_result(user_data_dir, profile_dir, task_url, task_id="defa
 
     # If user provided an AI prompt, wait for page data from extension and query AI
     if prompt:
-        page_content = wait_for_page_content(task_id, timeout=10)
+        page_content = wait_for_page_content(task_id, timeout=25)
         if page_content:
             ai_ans = query_ai(ai_provider, prompt, page_context=page_content)
             result["ai_response"] = ai_ans
         else:
             if used_ext:
-                result["ai_response"] = "Tab khul gaya hai, lekin page data extract hone mein timeout ho gaya. Kripya dobara koshish karein."
+                result["ai_response"] = (
+                    "Tab khul gaya hai, lekin extension se page data aane mein timeout ho gaya.\n\n"
+                    "⚠️ **Zaroori Step:** Chrome mein `chrome://extensions` open karein aur **BAuto Tab Helper** "
+                    "ke card par 🔄 **Reload** button dabayein taake extension ka updated v1.2 code load ho sake!"
+                )
             else:
-                result["ai_response"] = "Chrome already open hai. Extension install na hone ki wajah se page content read nahi ho saka. Kripya Tab Helper extension install karein ya Chrome ko close karke run karein."
+                result["ai_response"] = (
+                    "Chrome already open hai aur is profile mein Tab Helper extension install nahi hai. "
+                    "Kripya Settings se extension install karein ya Chrome ko band karke run karein."
+                )
     return result
 
 

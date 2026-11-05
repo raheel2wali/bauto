@@ -75,6 +75,11 @@ def test_app_settings(test_db):
     db.set_setting("gemini_api_key", "custom-mock-key-123")
     assert db.get_setting("gemini_api_key") == "custom-mock-key-123"
 
+def test_app_settings(test_db):
+    # Setting and getting configuration
+    db.set_setting("gemini_api_key", "custom-mock-key-123")
+    assert db.get_setting("gemini_api_key") == "custom-mock-key-123"
+
 def test_task_prompt_and_response(test_db):
     tid = db.add_task("Default", "https://mail.google.com", 0, prompt="last 20 min ki email batao")
     t = db.get_task(tid)

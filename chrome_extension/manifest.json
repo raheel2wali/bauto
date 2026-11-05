@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BAuto Tab Helper",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Closes duplicate tabs and extracts page context for BAuto AI tasks.",
   "permissions": ["tabs", "webNavigation", "scripting"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
